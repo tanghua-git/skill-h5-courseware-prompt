@@ -159,5 +159,94 @@ class PromptLintTests(unittest.TestCase):
         self.assertNotIn("E_DATA_BACKEND", self.codes(result))
 
 
+    def test_39_persist_default_warning(self):
+        result = self.lint(self.general_good(" 用 localStorage 保存进度。"))
+        self.assertIn("W_PERSIST_DEFAULT", self.codes(result, "warnings"))
+
+    def test_40_persist_explicit_ok(self):
+        result = self.lint(self.general_good(" 用户明确要求保存进度，用 localStorage。"))
+        self.assertNotIn("W_PERSIST_DEFAULT", self.codes(result, "warnings"))
+
+    def test_41_shortcut_default_warning(self):
+        result = self.lint(self.general_good(" 监听键盘方向键翻页。"))
+        self.assertIn("W_SHORTCUT_DEFAULT", self.codes(result, "warnings"))
+
+    def test_42_shortcut_explicit_ok(self):
+        result = self.lint(self.general_good(" 用户要求支持翻页笔，监听方向键。"))
+        self.assertNotIn("W_SHORTCUT_DEFAULT", self.codes(result, "warnings"))
+
+    def test_43_canvas_without_svg_warning(self):
+        result = self.lint(self.general_good(" 用 Canvas 绘制二维几何图形。"))
+        self.assertIn("W_DRAW_CANVAS", self.codes(result, "warnings"))
+
+    def test_44_canvas_with_svg_ok(self):
+        result = self.lint(self.general_good(" 二维几何用 SVG 绘制；Canvas 仅用于像素级处理并说明理由。"))
+        self.assertNotIn("W_DRAW_CANVAS", self.codes(result, "warnings"))
+
+    def test_45_bold_and_gradient_warning(self):
+        result = self.lint(self.general_good(" 标题加粗，按钮用渐变填充。"))
+        codes = self.codes(result, "warnings")
+        self.assertIn("W_BOLD", codes)
+        self.assertIn("W_GRADIENT", codes)
+
+    def test_46_bold_gradient_negated_ok(self):
+        result = self.lint(self.general_good(" 文字不加粗，禁用渐变填充。"))
+        codes = self.codes(result, "warnings")
+        self.assertNotIn("W_BOLD", codes)
+        self.assertNotIn("W_GRADIENT", codes)
+
+    def test_47_base64_warning_and_explicit_ok(self):
+        self.assertIn("W_BASE64", self.codes(self.lint(self.general_good(" 图片转 base64 内嵌。")), "warnings"))
+        result = self.lint(self.general_good(" 用户明确要求图片内嵌 base64。"))
+        self.assertNotIn("W_BASE64", self.codes(result, "warnings"))
+
+    def test_48_direct_html_requires_analysis(self):
+        result = self.lint("【直出 HTML 模式】输出完整单文件 HTML，完整输出不截断，CSS/JS 内联。")
+        self.assertIn("W_NO_ANALYSIS", self.codes(result, "warnings"))
+        result2 = self.lint("【直出 HTML 模式】先给学情分析（认知难点＋互动设计意图），再输出完整单文件 HTML，完整输出不截断。")
+        self.assertNotIn("W_NO_ANALYSIS", self.codes(result2, "warnings"))
+
+
+    def test_49_negated_defaults_no_warning(self):
+        result = self.lint(self.general_good(" 默认不使用 localStorage，默认不加键盘快捷键，图片不转成 base64。"))
+        codes = self.codes(result, "warnings")
+        self.assertNotIn("W_PERSIST_DEFAULT", codes)
+        self.assertNotIn("W_SHORTCUT_DEFAULT", codes)
+        self.assertNotIn("W_BASE64", codes)
+
+    def test_50_html_artifact_is_skipped(self):
+        html = "<!DOCTYPE html><html><head><title>三角形内角和</title></head><body><svg></svg></body></html>"
+        result = self.lint(html)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(self.codes(result), set())
+        self.assertIn("W_HTML_ARTIFACT", self.codes(result, "warnings"))
+
+
+    def test_51_prompt_with_doctype_phrase_still_checked(self):
+        text = (
+            "【提示词 · 通用大模型版】输出完整单文件 HTML，完整输出不截断，从 <!DOCTYPE html> 到 </html>。"
+            "通过 CDN 引入 ECharts，完全离线可运行。"
+        )
+        result = self.lint(text)
+        self.assertIn("E_OFFLINE_CONFLICT", self.codes(result))
+        self.assertNotIn("W_HTML_ARTIFACT", self.codes(result, "warnings"))
+
+    def test_52_negation_variants_no_warning(self):
+        result = self.lint(
+            self.general_good(" 页面不写入 localStorage 缓存，本课件不监听键盘事件，图片不默认转 base64 内嵌。")
+        )
+        codes = self.codes(result, "warnings")
+        self.assertNotIn("W_PERSIST_DEFAULT", codes)
+        self.assertNotIn("W_SHORTCUT_DEFAULT", codes)
+        self.assertNotIn("W_BASE64", codes)
+
+    def test_53_real_usage_still_warns(self):
+        result = self.lint(self.general_good(" 用 localStorage 缓存进度，监听键盘方向键，图片转 base64 内嵌。"))
+        codes = self.codes(result, "warnings")
+        self.assertIn("W_PERSIST_DEFAULT", codes)
+        self.assertIn("W_SHORTCUT_DEFAULT", codes)
+        self.assertIn("W_BASE64", codes)
+
+
 if __name__ == "__main__":
     unittest.main()
