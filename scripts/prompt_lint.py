@@ -83,6 +83,23 @@ def lint_text(text: str, platform: str = "auto") -> dict[str, Any]:
     def warning(code: str, message: str) -> None:
         warnings.append({"code": code, "message": message})
 
+    if text.lstrip().lower().startswith(("<!doctype html", "<html")):
+        warning(
+            "W_HTML_ARTIFACT",
+            "这是 HTML 成品；prompt_lint 只检查提示词或交付说明文本，HTML 成品不做静态质检。",
+        )
+        return {
+            "platform": platform,
+            "ok": True,
+            "errors": [],
+            "warnings": warnings,
+            "stats": {
+                "characters": len(text),
+                "lines": len(text.splitlines()),
+                "online_dependency_lines": [],
+            },
+        }
+
     if text.count("【") != text.count("】"):
         error("E_PLACEHOLDER_MISMATCH", "中文占位符【】数量不匹配，请检查可替换项。")
 
@@ -181,6 +198,58 @@ def lint_text(text: str, platform: str = "auto") -> dict[str, Any]:
     if re.search(r"教学动画|互动课件|教学游戏", flat):
         if not re.search(r"评估证据|迁移|解释|学习单|练习|记录|测验|小测|问答", flat):
             warning("W_ASSESSMENT_EVIDENCE", "可考虑补充解释、迁移、记录或练习等理解证据，避免只看动画/通关。")
+
+    # —— 偏好档（v4.0）默认关闭项与绘图选型核对 ——
+    explicit_reason = re.search(
+        r"显式要求|明确要求|用户要求|用户明确|确有价值|仅当|只有.{0,6}要求|按需保存|偏好档关闭",
+        flat,
+    )
+    NEG = (
+        r"(?:默认不|不默认|不使用|不用|不启用|不监听|不写入|不缓存|不转成|不转为|不转|不内嵌|"
+        r"禁止|不要|无需|不|无)"
+    )
+    persist_negated = re.search(NEG + r"[^。；;，,]{0,12}localstorage", low)
+    shortcut_negated = re.search(NEG + r"[^。；;，,]{0,12}(?:键盘|快捷键|翻页笔)", low)
+    base64_negated = re.search(NEG + r"[^。；;，,]{0,12}base64", low)
+
+    if re.search(r"localstorage", low) and not explicit_reason and not persist_negated:
+        warning(
+            "W_PERSIST_DEFAULT",
+            "偏好档默认不用 localStorage（每次打开为干净初始态）；如确需保存，请写明是用户显式要求。",
+        )
+
+    if (
+        re.search(r"快捷键|键盘|翻页笔|方向键|空格键|回车键", flat)
+        and not explicit_reason
+        and not shortcut_negated
+    ):
+        warning(
+            "W_SHORTCUT_DEFAULT",
+            "偏好档默认不加键盘快捷键/翻页笔（适配鼠标与白板触屏）；如确需，请写明是用户显式要求。",
+        )
+
+    if re.search(r"canvas", low) and not re.search(r"svg", low):
+        warning(
+            "W_DRAW_CANVAS",
+            "二维几何与需独立操控的图形应使用 SVG；Canvas 仅用于像素级或大量粒子等例外，并写明理由。",
+        )
+
+    if re.search(r"加粗", flat) and not re.search(r"不加粗|不要加粗|不用加粗|禁用加粗|无加粗", flat):
+        warning("W_BOLD", "偏好档要求全页文字不加粗；强调请用语义色、底色块或字号层级。")
+
+    if re.search(r"渐变", flat) and not re.search(
+        r"不用渐变|不要渐变|禁用渐变|无渐变|不使用渐变|不渐变", flat
+    ):
+        warning("W_GRADIENT", "偏好档禁用渐变填充；高亮填充与滑块圆点保持扁平纯色。")
+
+    if re.search(r"base64", low) and not explicit_reason and not base64_negated:
+        warning(
+            "W_BASE64",
+            "图片应保存到与 HTML 同目录并用相对路径调用；仅在用户明确要求时才内嵌 base64。",
+        )
+
+    if re.search(r"直出\s*html|手写单文件", low) and "学情分析" not in flat:
+        warning("W_NO_ANALYSIS", "直出 HTML 模式应先给简短学情分析（认知难点＋互动设计意图）再出代码。")
 
     length = len(text)
     if (platform in {"feixiang", "star"} and length > 3500) or (platform == "general" and length > 6500):
